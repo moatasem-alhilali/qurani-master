@@ -15,6 +15,15 @@ class ReadQuranScreen extends StatefulWidget {
 }
 
 class _ReadQuranScreenState extends State<ReadQuranScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Decided here, once. The package's pager outlives this screen and
+    // otherwise reopened on the first reader's page, not on this one's.
+    final quran = QuranCtrl.instance;
+    quran.openReaderAt(widget.page ?? quran.lastPage - 1);
+  }
+
   // @override
   // void initState() {
   //   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -38,7 +47,6 @@ class _ReadQuranScreenState extends State<ReadQuranScreen> {
             parentContext: context,
             isDark: state.currentThemeMode == ThemeMode.dark,
             appLanguageCode: 'ar',
-            pageIndex: widget.page ?? 0,
             appIconPathForPlayAudioInBackground: Assets.image.logo.path,
             // tafsirStyle:
             //     TafsirStyle.defaults(isDark: false, context: context).copyWith(

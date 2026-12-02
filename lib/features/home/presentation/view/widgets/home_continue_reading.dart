@@ -30,11 +30,22 @@ class HomeContinueReading extends StatefulWidget {
 
 class _HomeContinueReadingState extends State<HomeContinueReading> {
   late Future<_LastRead?> _future;
+  bool _wasCurrent = true;
 
   @override
   void initState() {
     super.initState();
     _future = _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The home stays mounted under every screen pushed over it, so the place
+    // is read again each time it comes back on top.
+    final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    if (isCurrent && !_wasCurrent) _future = _load();
+    _wasCurrent = isCurrent;
   }
 
   Future<_LastRead?> _load() async {
@@ -63,9 +74,9 @@ class _HomeContinueReadingState extends State<HomeContinueReading> {
         final hasProgress = lastRead != null && lastRead.page > 1;
 
         return InkWell(
-          onTap: () => context.router.push(
-            ReadQuranRoute(page: hasProgress ? lastRead.page - 1 : 0),
-          ),
+          // No page: the mushaf resumes from its own saved place, which this
+          // label may not have caught up with yet.
+          onTap: () => context.router.push(ReadQuranRoute()),
           child: Padding(
             padding: EdgeInsets.fromLTRB(16.w, 9.h, 16.w, 9.h),
             child: Column(

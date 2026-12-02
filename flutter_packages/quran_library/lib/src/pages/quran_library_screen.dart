@@ -130,6 +130,9 @@ class QuranLibraryScreen extends StatelessWidget {
   /// قم بتمرير رقم الصفحة إذا كنت لا تريد عرض القرآن باستخدام PageView [pageIndex]
   ///
   /// [pageIndex] pass the page number if you do not want to display the Quran with PageView
+  ///
+  /// With the PageView it is ignored: open the reader on a page with
+  /// [QuranCtrl.openReaderAt] before building this screen.
   final int pageIndex;
 
   /// قم بتمكين هذا المتغير إذا كنت تريد عرض القرآن في النمط المظلم [isDark]
@@ -378,8 +381,11 @@ class QuranLibraryScreen extends StatelessWidget {
     // }
     final String deviceLocale = Localizations.localeOf(context).languageCode;
     final String languageCode = appLanguageCode ?? deviceLocale;
-    // ضبط الصفحة فقط إذا مُرِّر pageIndex غير صفري — لتجنّب إعادة تعيين الصفحة المحفوظة
-    if (pageIndex > 0) {
+    // Only without a pager, where the page never changes. With one, this
+    // build runs again on every page turn of a host that rebuilds on
+    // onPageChanged, and setting the page here put it back on the page the
+    // reader was opened on.
+    if (!withPageView && pageIndex > 0) {
       QuranCtrl.instance.state.currentPageNumber.value = pageIndex + 1;
     }
     WordInfoCtrl.instance.isWordSelectionEnabled = enableWordSelection;

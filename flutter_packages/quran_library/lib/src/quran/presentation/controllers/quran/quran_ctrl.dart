@@ -589,6 +589,45 @@ class QuranCtrl extends GetxController {
     log('Saved last page: $lastPage', name: 'QuranCtrl');
   }
 
+  /// Opens the next reader on [pageIndex] (zero-based).
+  ///
+  /// The page controller is shared and outlives every reader screen, and a
+  /// view attaching to it starts on the page the controller was created
+  /// with. Without this, every reader after the first opened on that page
+  /// instead of where the reader stopped or where the host asked.
+  ///
+  /// Call it once per reader, before its first build. Never from build:
+  /// that runs again on every page turn.
+  void openReaderAt(int pageIndex) {
+    final target = pageIndex.clamp(0, 603);
+    final controller = _pageController;
+    if (controller == null || !controller.hasClients) {
+      // No reader is mounted: nothing holds the controller and nothing
+      // listens to the page yet.
+      state.currentPageNumber.value = target + 1;
+      quranPagesController = PreloadPageController(
+        initialPage: target,
+        keepPage: true,
+        viewportFraction: 1.0,
+      );
+      return;
+    }
+    // A reader below still holds the controller. Move only the view this
+    // reader attaches, once it is laid out, and leave the one below on its
+    // page. The page number waits too, since the reader below listens to it.
+    final below = controller.positions.toList();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      state.currentPageNumber.value = target + 1;
+      final isDual = controller.viewportFraction < 1.0;
+      final page = isDual ? target - (target % 2) : target;
+      for (final position in controller.positions.toList()) {
+        if (!below.contains(position) && position.hasViewportDimension) {
+          position.jumpTo(controller._pixelsFor(position, page));
+        }
+      }
+    });
+  }
+
   // شرح: تحسين التنقل للحصول على سكرول أكثر سلاسة
   // Explanation: Improved navigation for smoother scrolling
   void jumpToPage(int page) {
@@ -680,9 +719,10 @@ class QuranCtrl extends GetxController {
         currentIndex =
             (p != null) ? p.round() : state.currentPageNumber.value - 1;
       } else {
-        // قراءة مباشرة من التخزين — المصدر الأوثق للصفحة المحفوظة
-        final savedPage = _quranRepository.getLastPage() ?? 1;
-        currentIndex = savedPage - 1;
+        // The page this reader opens on, set by openReaderAt or jumpToPage.
+        // The saved page is the wrong source: a reader opened on an ayah
+        // landed on the saved place instead.
+        currentIndex = state.currentPageNumber.value - 1;
       }
       currentIndex = currentIndex.clamp(0, 603);
       // في وضع الصفحتين: محاذاة الفهرس إلى رقم زوجي لعرض الزوج الصحيح
