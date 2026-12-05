@@ -6,7 +6,8 @@ import UserNotifications
 import workmanager_apple
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private static let appChannelsKey = "TamaneenaAppChannels"
   private let deviceIdChannelName = "com.tamaneena.tamaneena_app/device_identity"
   private let smartOutreachChannelName = "com.tamaneena.tamaneena_app/smart_outreach"
   private let smartOutreachNotificationPrefix = "smart_outreach_group_"
@@ -15,7 +16,15 @@ import workmanager_apple
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
+    // Under UIScene no FlutterViewController exists yet. Flutter 3.47+ hands
+    // out a launch engine here that the storyboard's view controller adopts
+    // when the scene connects, so background launches, which get no scene,
+    // keep their plugins (notification actions, downloads, fetch). With no
+    // registrar on offer, didInitializeImplicitFlutterEngine does all of it.
+    if let launchRegistrar = registrar(forPlugin: Self.appChannelsKey) {
+      GeneratedPluginRegistrant.register(with: self)
+      attachAppChannels(launchRegistrar.messenger())
+    }
     FlutterDownloaderPlugin.setPluginRegistrantCallback(registerPlugins)
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
@@ -41,18 +50,55 @@ import workmanager_apple
       UNUserNotificationCenter.current().delegate = self
     }
 
-    if let controller = window?.rootViewController as? FlutterViewController {
-      configureDeviceIdChannel(controller: controller)
-      configureSmartOutreachChannel(controller: controller)
-    }
+    followSceneWindow()
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  private func configureDeviceIdChannel(controller: FlutterViewController) {
+  /// Runs for each engine a storyboard FlutterViewController brings up. The
+  /// adopted launch engine is already set up; a fresh one (the scene came back
+  /// in the same process, or there was no launch engine) starts empty.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    let registry = engineBridge.pluginRegistry
+    guard !registry.hasPlugin(Self.appChannelsKey),
+      let registrar = registry.registrar(forPlugin: Self.appChannelsKey)
+    else { return }
+    GeneratedPluginRegistrant.register(with: registry)
+    attachAppChannels(registrar.messenger())
+  }
+
+  /// These used to hang off `window?.rootViewController`, which is nil at
+  /// launch under UIScene.
+  private func attachAppChannels(_ messenger: FlutterBinaryMessenger) {
+    configureDeviceIdChannel(messenger: messenger)
+    configureSmartOutreachChannel(messenger: messenger)
+  }
+
+  /// Some plugins still read `UIApplication.shared.delegate.window`
+  /// (flutter_downloader's file preview), which UIKit leaves nil under
+  /// UIScene. It follows the scene's window and lets go when the scene does.
+  private func followSceneWindow() {
+    let center = NotificationCenter.default
+    center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) {
+      [weak self] notification in
+      guard let scene = notification.object as? UIWindowScene,
+        let sceneWindow = (scene.delegate as? FlutterSceneDelegate)?.window ?? scene.keyWindow
+      else { return }
+      self?.window = sceneWindow
+    }
+    center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) {
+      [weak self] notification in
+      guard let self, let scene = notification.object as? UIScene,
+        self.window?.windowScene === scene
+      else { return }
+      self.window = nil
+    }
+  }
+
+  private func configureDeviceIdChannel(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
       name: deviceIdChannelName,
-      binaryMessenger: controller.binaryMessenger
+      binaryMessenger: messenger
     )
 
     channel.setMethodCallHandler { call, result in
@@ -65,10 +111,10 @@ import workmanager_apple
     }
   }
 
-  private func configureSmartOutreachChannel(controller: FlutterViewController) {
+  private func configureSmartOutreachChannel(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
       name: smartOutreachChannelName,
-      binaryMessenger: controller.binaryMessenger
+      binaryMessenger: messenger
     )
 
     channel.setMethodCallHandler { [weak self] call, result in
